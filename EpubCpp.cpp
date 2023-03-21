@@ -57,18 +57,35 @@ struct epub_handle {
 	struct archive_entry*
 		next (map<string, string>& cont_b)
 	{
-		int r(archive_read_next_header (ar, &ent));
+		
+		int r(0);
+		do {
+			r=(archive_read_next_header (ar, &ent));
+			if (r) break;
+			if (archive_entry_size (ent)<=105400)
+				break;
+		} while (1);
+		
 		if (r) throw r;
 		string cont="";
 		char buf[1054];
 
-		while (1)
+		try {
+			while (1)
+			{
+				r=archive_read_data (ar, buf, 1054);
+				if (!r) break;
+				cont=cont+string (buf, r);
+			}
+			cont_b[string (archive_entry_pathname (ent))]=cont;
+		} catch (exception& exp)
 		{
-			r=archive_read_data (ar, buf, 1054);
-			if (!r) break;
-			cont=cont+string (buf, r);
+			cerr << archive_entry_size (ent)
+				<< " "
+				<< archive_entry_pathname (ent)
+				<< endl;
+			cont_b[string (archive_entry_pathname (ent))]=string("");
 		}
-		cont_b[string (archive_entry_pathname (ent))]=cont;
 		return ent;
 	}
 
@@ -85,6 +102,36 @@ char *findd (xmlNodePtr p, char *name)
 				p=p->next;
 		}
 		return (0);
+}
+
+void
+Show_Txt (xmlNodePtr p)
+{
+		if (!p) return;
+
+		while (p)
+		{
+				if (p->name && strcmp ("text",(char*) p->name)
+				&& p->children && p->children->content
+				)
+				{
+						if (strcmp ((char*)p->name, "title")==0
+						|| strcmp ((char*)p->name, "style")==0
+						|| strcmp ((char*)p->name, "a")==0
+
+						) 
+						{
+								p=p->next;
+								continue;
+						}
+						char *txtp=(char*)(p->children->content);
+						for (;txtp && *txtp && isspace (*txtp); txtp++);
+						if (txtp && *txtp)
+														puts (txtp);
+				}
+				Show_Txt (p->children);
+				p=p->next;
+		}
 }
 
 void ShoP (xmlNodePtr p, map<string, string>& mm)
@@ -121,10 +168,11 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
 									{
 										continue;
 									}
-									if (string (&xnn[strlen(xnn)-strlen(txt)])
-									==string (txt))
+									if (string (&xnn[strlen(xnn)-strlen(txt)])==string (txt))
 									{
-										cout << cont_.second << endl;
+										xmlDocPtr dp= xmlReadMemory (cont_.second.c_str(),
+												cont_.second.length(),"utf-8", 0, 0);
+										Show_Txt (dp->children);
 									}
 								}
 							} while (0);
@@ -160,7 +208,6 @@ int main (int argsc, char **args)
 				ShoP (dp->children, cont_b);
 				xmlFreeDoc (dp);
 		} while (0);
-		break;
 	}
 	return( 0 );
 }
