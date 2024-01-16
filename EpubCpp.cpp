@@ -132,12 +132,50 @@ char *findd (xmlNodePtr p, char *name)
 		return (0);
 }
 
+class Speaker {
+ public:
+  virtual int speak_section (
+    string, string) = 0;
+};
+
+class Section {
+ string tag_name;
+ string text;
+
+ public:
+ section (string tag_name,
+   string text) : tag_name(tag_name),
+ text(text)
+ {}
+
+ section () {}
+
+ set_tagname (string name)
+ {
+  tag_name=name;
+ }
+
+ set_text (string txt)
+ {
+  text=txt;
+ }
+ 
+ speak (Speaker& spk)
+ {
+  spk.speak_section (
+    tag_name,
+    text);
+ }
+};
+
 void
-Show_Txt (xmlNodePtr p)
+Show_Txt (xmlNodePtr p, Speaker& speaker)
 {
 		if (!p) return;
   queue<xmlNodePtr> chain;
-  chain.push (p)
+  chain.push (p);
+
+  Section section;
 
 		while (!chain.empty())
 		{
@@ -156,17 +194,27 @@ Show_Txt (xmlNodePtr p)
        chain.push (p->next)
 								continue;
 						}
+
 						char *txtp=(char*)(p->children->content);
 						for (;txtp && *txtp && isspace (*txtp); txtp++);
-						if (txtp && *txtp)
+						if (txtp && *txtp){
 														puts (txtp);
+           section.set_tagname (
+             string ((char*)p->name));
+           section.set_text (
+             string (txtp));
+           section.speak (speaker);
+      }
 				}
     chain.push (p->children)
     chain.push (p->next)
 		}
 }
 
-void ShoP (xmlNodePtr p, map<string, string>& mm)
+void ShoP (xmlNodePtr p,
+  map<string, string>& mm,
+  Speaker& speaker
+  )
 {
 		if (!p) return;
 
@@ -215,7 +263,9 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
 									{
 										xmlDocPtr dp= xmlReadMemory (cont_.second.c_str(),
 												cont_.second.length(),"utf-8", 0, 0);
-										Show_Txt (dp->children);
+										Show_Txt (dp->children,
+            speaker
+            );
 									}
 								}
 							} while (0);
@@ -224,8 +274,20 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
     chain.push (p->next)
 		}
 }
+
+class Texty : public Speaker
+{
+  virtual int speak_section (
+    string tagname, string text)
+  {
+   puts(tagname.c_str ());
+   puts(text.c_str ());
+  }
+};
+
 int main (int argsc, char **args)
 {
+ Texty speaker;
 	epub_handle* ep=new epub_handle(string (args[1]));
 	map<string, string> cont_b;
 	while (1)
@@ -248,7 +310,9 @@ int main (int argsc, char **args)
 
 		do {
 				if (!dp) break;
-				ShoP (dp->children, cont_b);
+				ShoP (dp->children, cont_b,
+      speaker
+      );
 				xmlFreeDoc (dp);
 		} while (0);
 	}
