@@ -1,6 +1,8 @@
 #include <iostream>
 #include <regex>
 #include <map>
+#include <queue>
+#include <exception>
 extern "C" {
 #include <archive.h>
 #include <archive_entry.h>
@@ -10,6 +12,32 @@ extern "C" {
 };
 
 using namespace std;
+
+class EpubError : public exception
+{
+ string reason;
+ public:
+ EpubError (string reason) : reason (reason) {}
+ virtual string what_happened ()
+ {
+  return reason;
+ }
+};
+
+class EpubAllocationError : public EpubError {
+EpubAllocationError () : EpubError("EpubAllocationError") {} };
+
+class EpubNoAppropriateFilterError : public EpubError {
+EpubNoAppropriateFilterError () : EpubError("EpubNoAppropriateFilterError") {} };
+
+
+class EpubNoAppropriateFormatError : public EpubError {
+EpubNoAppropriateFormatError () : EpubError("EpubNoAppropriateFormatError") {} };
+
+
+class EpubFileNotReadableError : public EpubError {
+EpubFileNotReadableError () : EpubError("EpubFileNotReadableError") {} };
+
 
 struct epub_handle {
 	epub_handle (string filename)
@@ -29,26 +57,26 @@ struct epub_handle {
 		ent=archive_entry_new ();
 
 		if (!ar)
-			throw 1;
+			throw EpubAllocationError();
 
 		try{
 			r = archive_read_support_filter_all (ar);
 
 			if (r)
-				throw r;
+				throw EpubNoAppropriateFilterError ();
 
 			r = archive_read_support_format_all (ar);
 
 			if (r)
-				throw r;
+				throw EpubNoAppropriateFormatError ();
 
 			r = archive_read_open_filename (ar, fn.c_str (), 1054);
 
 			if (r)
 			{
-				throw r;
+				throw EpubFileNotReadableError();
 			}
-		}catch(int& error)
+		}catch(EpubError& error)
 		{
 			delete this;
 			throw;
@@ -108,9 +136,13 @@ void
 Show_Txt (xmlNodePtr p)
 {
 		if (!p) return;
+  queue<xmlNodePtr> chain;
+  chain.push (p)
 
-		while (p)
+		while (!chain.empty())
 		{
+   p=chain.front();
+   chain.pop();
 				if (p->name && strcmp ("text",(char*) p->name)
 				&& p->children && p->children->content
 				)
@@ -121,7 +153,7 @@ Show_Txt (xmlNodePtr p)
 
 						) 
 						{
-								p=p->next;
+       chain.push (p->next)
 								continue;
 						}
 						char *txtp=(char*)(p->children->content);
@@ -129,8 +161,8 @@ Show_Txt (xmlNodePtr p)
 						if (txtp && *txtp)
 														puts (txtp);
 				}
-				Show_Txt (p->children);
-				p=p->next;
+    chain.push (p->children)
+    chain.push (p->next)
 		}
 }
 
@@ -141,8 +173,14 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
 		p = p->children;
 		regex htmlrx("^.*.x?html?$");
 
-		while (p)
+  queue<xmlNodePtr> chain;
+  chain.push (p)
+
+		while (!chain.empty ())
 		{
+   p=chain.front();
+   chain.pop ();
+
 				if (p->name && !strcmp ("metadata",(char*) p->name))
 				{
 				xmlNodePtr xp = p->children;
@@ -150,11 +188,16 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
 				if (p->name && !strcmp ("manifest", (char*)p->name))
 				{
 					xmlNodePtr xp = p->children;
+     queue<xmlNodePtr> chainp;
 
-					while (xp)
+     chainp.push (xp);
+					while (!chainp.empty())
 					{
 							char *txt=findd ((xmlNodePtr)xp->properties, "href");
-							xp=xp->next;
+							xp=chainp.front();
+       chainp.pop();
+
+       chainp.push (xp->next);
 							if (!txt)
 								continue;
 							do {
@@ -178,7 +221,7 @@ void ShoP (xmlNodePtr p, map<string, string>& mm)
 							} while (0);
 					}
 				}
-				p=p->next;
+    chain.push (p->next)
 		}
 }
 int main (int argsc, char **args)
